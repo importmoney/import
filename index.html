@@ -1474,6 +1474,15 @@ html.im-cobrir .im-conta,html.im-conta-aberta .im-conta{display:flex;position:fi
 html.im-cobrir .layout,html.im-conta-aberta .layout{visibility:hidden}
 .im-conta-carregando{display:flex;align-items:center;gap:10px;margin-top:40px;color:var(--text2);font-size:14px}
 .im-conta-carregando .loading-spin{width:18px;height:18px;border-top-color:var(--green)}
+/* frase sobre uma aba, que troca a cada poucos segundos enquanto abre (DICAS_IM) */
+.im-carga{display:flex;flex-direction:column;align-items:center;width:100%;max-width:440px}
+.im-dica{width:100%;margin-top:22px;padding:14px 16px;border:1px solid var(--border);border-radius:14px;background:var(--surface);text-align:left;display:flex;flex-direction:column;gap:4px;opacity:0;transform:translateY(6px);transition:opacity .4s ease,transform .4s ease}
+.im-dica:empty{display:none}
+.im-dica.on{opacity:1;transform:none}
+.im-dica small{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text3)}
+.im-dica b{font-size:15px;color:var(--green)}
+.im-dica span{font-size:14px;line-height:1.5;color:var(--text2)}
+@media (prefers-reduced-motion:reduce){.im-dica{transition:none;transform:none}}
 .conta-card{width:min(430px,100%);margin:0 auto;background:var(--surface);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow-md);padding:24px 22px;display:flex;flex-direction:column;gap:14px;text-align:left;color:var(--text)}
 .conta-marca{display:flex;align-items:center;gap:10px;font-size:16px;line-height:1.2}
 .conta-marca svg{width:32px;height:32px;flex:none;color:var(--text)}
@@ -1521,7 +1530,7 @@ html.im-cobrir .layout,html.im-conta-aberta .layout{visibility:hidden}
    plataforma no mesmo aparelho (por exemplo, depois de alguém sair da conta pelo menu do site). Ver CONTA, mais abaixo. */
 (function(){ var em=true; try{ em = window.self !== window.top; }catch(e){} if(em) document.documentElement.classList.add('im-cobrir'); })();
 </script>
-<div class="im-conta" id="im-conta"><div class="im-conta-carregando" role="status"><span class="loading-spin"></span><span>Abrindo a sua carteira…</span></div></div>
+<div class="im-conta" id="im-conta"><div class="im-carga"><div class="im-conta-carregando" role="status"><span class="loading-spin"></span><span>Abrindo a sua carteira…</span></div><div class="im-dica" id="imDica"></div></div></div>
 <!-- Ícones (traço, mesmo estilo do Import Finances) -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
   <symbol id="i-dash" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>
@@ -2854,7 +2863,7 @@ const WIX_RESPOSTA_MAX_MS = (window.__imTeste && window.__imTeste.respostaMs) ||
 const WIX_ESPERAS   = (window.__imTeste && window.__imTeste.esperas) || [3000, 8000, 20000, 45000, 60000];   // espera entre tentativas depois de uma falha (a última repete)
 
 // Versão da plataforma (aparece em Minha conta → Sobre e no relatório de salvamento: ajuda a saber qual versão o cliente está usando)
-const APP_VERSAO = '2.4.0 · 04/11/2026';
+const APP_VERSAO = '2.4.1 · 09/12/2026';
 
 // O que o indicador do topo mostra quando se clica nele (Diagnóstico da nuvem)
 const _wixDiag = { ultimoOk: 0, erro: null, falhas: 0, envios: 0, erroCarga: '', cargaProblemas: [], nuvem: {}, ultimoResumo: null };
@@ -3125,12 +3134,57 @@ function contaCobrir(texto){
   const el = _contaEl(); if(!el) return;
   document.documentElement.classList.remove('im-conta-aberta');
   document.documentElement.classList.add('im-cobrir');
-  el.innerHTML = `<div class="im-conta-carregando" role="status"><span class="loading-spin"></span><span>${_escP(texto || 'Abrindo a sua carteira…')}</span></div>`;
+  const saindo = texto === 'Saindo da conta…';   // ao sair não há o que "conhecer": sem as frases das abas
+  el.innerHTML = `<div class="im-carga"><div class="im-conta-carregando" role="status"><span class="loading-spin"></span><span>${_escP(texto || 'Abrindo a sua carteira…')}</span></div>${saindo ? '' : '<div class="im-dica" id="imDica"></div>'}</div>`;
+  if(saindo) pararDicasIM(); else iniciarDicasIM();
 }
 function contaDescobrir(){
   document.documentElement.classList.remove('im-cobrir', 'im-conta-aberta');
   const el = _contaEl(); if(el) el.innerHTML = '';
+  pararDicasIM();
 }
+
+// ── Frases sobre cada aba na tela "Abrindo a sua carteira…" (pedido de 09/12/2026) ─────────────────────────
+// Enquanto os dados chegam, a tela de abertura passa uma frase por aba, para a pessoa ir conhecendo a plataforma. Só aparecem se a
+// espera passa de ~1 s (abrir rápido continua mostrando só o "Abrindo…"). As frases repetem o que cada aba diz de si mesma
+// (TABS, o menu e a tela de boas-vindas): se uma aba mudar, a frase muda junto.
+const DICAS_IM = [
+  { nome: 'Dashboard', texto: 'A visão geral da sua carteira: patrimônio atual, valor investido, resultado total e proventos recebidos.' },
+  { nome: 'Posições abertas', texto: 'O que você tem hoje, com preço médio ajustado e resultado de cada ativo. Ordene como quiser e exporte em CSV.' },
+  { nome: 'Histórico', texto: 'Todas as operações registradas, com filtro por ativo, tipo e ano, e o preço médio e a posição depois de cada uma.' },
+  { nome: 'Proventos', texto: 'Dividendos e JCP recebidos e a receber, com os próximos pagamentos esperados e o yield médio da carteira.' },
+  { nome: 'Cotações', texto: 'O preço atual de cada ativo da carteira, comparado com o seu preço médio.' },
+  { nome: 'Registrar operação', texto: 'Lance à mão compras, vendas, proventos, opções, desdobramentos, bonificações e outros eventos.' },
+  { nome: 'Notas importadas', texto: 'As notas de corretagem que você importou (XP, Clear, BTG, Inter, Rico, Nubank…). Remover uma nota apaga as operações dela.' },
+  { nome: 'Imposto de Renda', texto: 'O relatório anual de rendimentos e a calculadora de IR e DARF (swing trade, day trade e FIIs), nos planos pagos.' },
+  { nome: 'Painel', texto: 'Acompanhe as metas do Simulador AFEC com cotações ao vivo, nos planos pagos.' },
+  { nome: 'Painel Global', texto: 'Cotações ao vivo, rankings, moedas e índices do mercado.' },
+  { nome: 'Simulador AFEC', texto: 'Planeje a distribuição entre ações, FIIs, ETFs e renda fixa sem mexer na sua carteira real, nos planos pagos.' },
+  { nome: 'Comparar carteiras', texto: 'Compare a carteira real com as metas do Simulador e veja o que falta para chegar lá.' },
+  { nome: 'Import Finances', texto: 'Seu controle financeiro pessoal, na mesma conta do Import Money.' },
+  { nome: 'Minha conta', texto: 'Seu perfil de titular, a aparência da plataforma, o seu plano e a conta do site (configurações, assinaturas e sair).' },
+];
+const DICAS_IM_ESPERA_MS = 1200;   // só aparecem se a abertura demora
+const DICAS_IM_TROCA_MS = 5500;    // tempo de leitura de cada frase
+const _dicasIM = { timer: 0, proxima: 0 };
+function pararDicasIM(){ clearTimeout(_dicasIM.timer); _dicasIM.timer = 0; }
+function mostrarDicaIM(){
+  const el = document.getElementById('imDica');
+  if(!el || !document.documentElement.classList.contains('im-cobrir')){ pararDicasIM(); return; }   // a tela mudou (abriu, janela de conta ou saindo): chega
+  const d = DICAS_IM[_dicasIM.proxima % DICAS_IM.length]; _dicasIM.proxima++;
+  el.classList.remove('on');
+  el.innerHTML = `<small>Enquanto abre, conheça a plataforma</small><b>${_escP(d.nome)}</b><span>${_escP(d.texto)}</span>`;
+  void el.offsetWidth;   // a frase nova entra de novo com a animação
+  el.classList.add('on');
+  _dicasIM.timer = setTimeout(mostrarDicaIM, DICAS_IM_TROCA_MS);
+}
+/** Começa por uma aba sorteada: quem abre todo dia não vê sempre a mesma. */
+function iniciarDicasIM(){
+  pararDicasIM();
+  _dicasIM.proxima = Math.floor(Math.random() * DICAS_IM.length);
+  _dicasIM.timer = setTimeout(mostrarDicaIM, DICAS_IM_ESPERA_MS);
+}
+iniciarDicasIM();   // a tela "Abrindo a sua carteira…" do começo da página já está no HTML: as frases começam daqui
 
 /** Pedido ao código da página com resposta (reqId): <tipo>_OK ou WIX_CONTA_ERRO. */
 function contaPedir(tipo, dados, ms){
@@ -3742,9 +3796,11 @@ let wixBootApp = (semNuvem) => {
   // Reaplicar configurações (tema, sidebar compacta/auto-ocultar etc.) agora que
   // o valor OFICIAL salvo no Wix chegou — o boot inicial aplicou um valor
   // provisório (o que já estava em cache local) antes deste dado chegar.
+  const desenhosAntes = _dashDesenhos;
   if(typeof aplicarSettingsBoot === 'function') aplicarSettingsBoot();
-  // Re-renderizar com os dados carregados do Wix
-  renderDashboard();
+  // Re-renderizar com os dados carregados do Wix. Aplicar o tema (acima) já redesenha o Dashboard quando ele é a aba aberta,
+  // com estes mesmos dados: só desenha de novo se isso não aconteceu (outra aba aberta, ou o desenho do tema falhou).
+  if(_dashDesenhos === desenhosAntes) renderDashboard();
   try { const n=document.getElementById('ops-count'); if(n) n.textContent=ops.length+' operações salvas'; } catch(e){}
   if(typeof atualizarSyncPill === 'function') atualizarSyncPill(semNuvem ? 'offline' : 'nuvem');
   const badge = document.getElementById('wix-sync-badge');
@@ -4552,7 +4608,11 @@ function resumoAtivo(p){
   };
 }
 
-function renderDashboard(){
+// Quantas vezes o Dashboard terminou de ser desenhado (só conta desenho que chegou ao fim). O wixBootApp usa para não
+// desenhar de novo o que o tema acabou de desenhar com os mesmos dados (era a metade do tempo de abertura de quem tem muitas operações).
+var _dashDesenhos = 0;   // (var: se algo desenhar o Dashboard antes desta linha rodar, não dá erro de "let" ainda não iniciado)
+function renderDashboard(){ const r = _renderDashboardCorpo(); _dashDesenhos++; return r; }
+function _renderDashboardCorpo(){
   // Carteira vazia: em vez de gráficos e cartões zerados, mostra os primeiros passos
   const vazia = !ops.length;
   const obEl = document.getElementById('dash-onboarding'), corpoEl = document.getElementById('dash-body');
