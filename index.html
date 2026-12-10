@@ -2863,7 +2863,7 @@ const WIX_RESPOSTA_MAX_MS = (window.__imTeste && window.__imTeste.respostaMs) ||
 const WIX_ESPERAS   = (window.__imTeste && window.__imTeste.esperas) || [3000, 8000, 20000, 45000, 60000];   // espera entre tentativas depois de uma falha (a última repete)
 
 // Versão da plataforma (aparece em Minha conta → Sobre e no relatório de salvamento: ajuda a saber qual versão o cliente está usando)
-const APP_VERSAO = '2.4.1 · 09/12/2026';
+const APP_VERSAO = '2.4.2 · 09/12/2026';
 
 // O que o indicador do topo mostra quando se clica nele (Diagnóstico da nuvem)
 const _wixDiag = { ultimoOk: 0, erro: null, falhas: 0, envios: 0, erroCarga: '', cargaProblemas: [], nuvem: {}, ultimoResumo: null };
@@ -18294,6 +18294,18 @@ function fmtBannerPrice(v, suffix) {
   return 'R$ ' + v.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 }
 
+// No máximo 10 ativos na faixa (além dos índices): os que mais pesam na carteira, do maior para o menor.
+// Peso = quantidade × cotação; sem cotação ainda, o preço médio. (Antes entravam todos os ativos da carteira.)
+const BANNER_MAX_ATIVOS = 10;
+function bannerMaioresPosicoes(pos, tks) {
+  const valor = t => {
+    const p = pos[t] || {};
+    const preco = (cotacoes[t] && cotacoes[t].preco) || p.pmAdj || p.pmBase || 0;
+    return (Math.abs(+p.qtd || 0) * preco) || (+p.totalInvest || 0);
+  };
+  return tks.map(t => [t, valor(t)]).sort((a, b) => b[1] - a[1]).slice(0, BANNER_MAX_ATIVOS).map(x => x[0]);
+}
+
 async function atualizarBanner(forcarCarteira) {
   // Decidir quais tickers mostrar
   const optTk = new Set(ops.filter(o=>o.tipo==='Opção Call'||o.tipo==='Opção Put').map(o=>(o.ticker||'').toUpperCase()));
@@ -18301,7 +18313,7 @@ async function atualizarBanner(forcarCarteira) {
   let tkCarteira = Object.keys(pos).filter(t => pos[t].qtd > 0 && !optTk.has(t));
 
   const usandoDefault = tkCarteira.length === 0;
-  const tickers = usandoDefault ? BANNER_DEFAULT_TICKERS : tkCarteira;
+  const tickers = usandoDefault ? BANNER_DEFAULT_TICKERS.slice(0, BANNER_MAX_ATIVOS) : bannerMaioresPosicoes(pos, tkCarteira);
 
   // Buscar cotações em paralelo (em lotes de 5 para não sobrecarregar)
   const resultados = [];
